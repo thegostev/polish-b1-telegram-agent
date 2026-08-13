@@ -16,7 +16,7 @@ dependencies = [
 dev = ["pytest>=8"]
 
 [tool.setuptools]
-packages = ["babciobot", "babciobot.llm"]
+packages = ["babciobot", "babciobot.db", "babciobot.llm"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
