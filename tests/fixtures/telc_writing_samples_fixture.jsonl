@@ -1,0 +1,12 @@
+// SYNTHETIC fixture for tests/unit/test_benchmark.py — NOT exam material.
+// The official telc mock exam contains rating criteria but NO rated sample scripts
+// (verified 2026-08-13; see scripts/benchmark/data/PROVENANCE.md). These three short
+// scripts and their "scores" were written by hand for FYR-194's offline tests. They are
+// not telc material, were not rated by a licensed examiner, and must never be used as
+// ground truth for the FYR-195 decision.
+// Format: id, task_id (must match a task in data/telc_writing_prompts.json), script,
+// rater, optional scores {wykonanie_zadania, kompozycja, poprawnosc, slownictwo} 0-5,
+// optional note. Omit "scores" for an unrated script (adherence-mode only).
+{"id": "fx-s1", "task_id": "mock1-A", "script": "Szanowny Panie Nowaku, chciałbym opisać szkolny konkurs talentów, który odbył się w zeszłym tygodniu w naszej auli. Wystąpiło dwanaście osób: śpiewali, tańczyli i grali na gitarze, a jury składało się z trojga nauczycieli. Najbardziej podobał mi się występ chóru, po którym cała sala wstała. Byłem bardzo wzruszony i dumny z kolegów, chociaż trochę się stresowałem, bo sam prowadziłem imprezę. Z poważaniem, Aleks", "rater": "synthetic fixture — not a telc rater", "scores": {"wykonanie_zadania": 4, "kompozycja": 3, "poprawnosc": 3, "slownictwo": 3}, "note": "All three guiding points covered, two in detail."}
+{"id": "fx-s2", "task_id": "mock1-B", "script": "Cześć! Fajnie, że przyjeżdżasz. Pójdziemy nad morze, do kina i na stare miasto. Do zobaczenia!", "rater": "synthetic fixture — not a telc rater", "scores": {"wykonanie_zadania": 2, "kompozycja": 2, "poprawnosc": 3, "slownictwo": 2}, "note": "Only the first guiding point is developed; the other two are missing."}
+{"id": "fx-s3", "task_id": "mock1-A", "script": "Dzień dobry. Wczoraj kupiłem nowy telefon w sklepie i chciałbym go zwrócić, ponieważ nie działa aparat. Proszę o informację, jak to zrobić.", "rater": "synthetic fixture — not a telc rater", "note": "Off-topic on purpose: answers a different task entirely. Unrated — exercises adherence mode and the zero rule."}
