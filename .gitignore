@@ -8,8 +8,10 @@ __pycache__/
 # Secrets — never commit, never in the vault
 .env
 
-# Runtime data (SQLite logs)
-data/
+# Runtime data (SQLite logs) — everything under data/ except the committed golden set,
+# which is a source artefact: the T-08 benchmark and the monthly drift check (FYR-193).
+data/*
+!data/golden/
 *.db
 *.db-journal
 
