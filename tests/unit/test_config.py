@@ -3,11 +3,20 @@
 from __future__ import annotations
 
 import os
+from datetime import time as dt_time
 from pathlib import Path
 
 import pytest
 
-from babciobot.config import ConfigError, _load_dotenv, get_api_key, load_config
+from babciobot.config import (
+    UNSET_CHAT_ID,
+    ConfigError,
+    _load_dotenv,
+    get_api_key,
+    get_bot_token,
+    get_secret,
+    load_config,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REPO_CONFIG = REPO_ROOT / "config.toml"
@@ -94,3 +103,133 @@ def test_get_api_key_missing_raises(tmp_config, monkeypatch):
     # The fixture's env_path (tmp_path / ".env") does not exist, so nothing loads.
     with pytest.raises(ConfigError, match="not set"):
         get_api_key(tmp_config)
+
+# ---------------------------------------------------------- telegram / chats / learners
+
+MINIMAL_LLM = (
+    "[llm]\nbase_url='x'\ntimeout_seconds=1\nmax_retries=0\nretry_backoff_seconds=0.0\n"
+)
+
+
+def test_real_config_has_telegram_chats_and_learners():
+    """The shipped config.toml carries the T-06/T-07 knobs, with chat ids still unset."""
+    cfg = load_config(REPO_CONFIG, load_secrets=False)
+    assert cfg.telegram.token_env_var == "TELEGRAM_BOT_TOKEN"
+    assert cfg.telegram.bot_username == "babciobot"
+    # Chat ids ship as the unset sentinel — never fake numbers (FYR-180 fills them in).
+    assert cfg.chats.group == UNSET_CHAT_ID
+    assert sorted(cfg.chats.unconfigured()) == ["alex", "group", "olga"]
+    assert cfg.chats.allowed_ids() == set()
+    # Anchor times from T-07, with an explicit timezone (never the host locale).
+    assert cfg.learners["alex"].anchor_time == dt_time(7, 15)
+    assert cfg.learners["olga"].anchor_time == dt_time(21, 0)
+    assert {learner.timezone for learner in cfg.learners.values()} == {"Europe/Warsaw"}
+    assert cfg.logs.dir.is_absolute()
+
+
+def test_unset_chat_id_raises_with_actionable_message(tmp_config):
+    with pytest.raises(ConfigError) as excinfo:
+        tmp_config.chats.require("alex")
+    message = str(excinfo.value)
+    assert "not configured yet" in message
+    assert "/status" in message and "config.toml" in message
+
+
+def test_configured_chat_id_is_returned(configured_config):
+    assert configured_config.chats.require("group") == -1001234567890
+    assert configured_config.chats.require("alex") == 111111
+    assert configured_config.chats.allowed_ids() == {-1001234567890, 111111, 222222}
+    assert configured_config.chats.unconfigured() == []
+
+
+def test_require_unknown_chat_raises(configured_config):
+    with pytest.raises(ConfigError, match="Unknown chat"):
+        configured_config.chats.require("babcia")
+
+
+def test_learner_for_chat(configured_config):
+    assert configured_config.learner_for_chat(222222).display_name == "Olga"
+    assert configured_config.learner_for_chat(-1001234567890) is None
+    assert configured_config.learner_for_chat(999) is None
+
+
+def test_chats_entry_without_a_learner_raises(tmp_path):
+    path = _write(
+        tmp_path / "c.toml",
+        MINIMAL_LLM + "[chats]\ngroup = 0\nolgaa = 5\n"
+        "[learners.olga]\ndisplay_name='Olga'\nanchor_time='21:00'\ntimezone='Europe/Warsaw'\n",
+    )
+    with pytest.raises(ConfigError, match="no matching learner"):
+        load_config(path, load_secrets=False)
+
+
+def test_non_integer_chat_id_raises(tmp_path):
+    path = _write(tmp_path / "c.toml", MINIMAL_LLM + "[chats]\ngroup = 'minus-one'\n")
+    with pytest.raises(ConfigError, match="not an integer"):
+        load_config(path, load_secrets=False)
+
+
+def test_bad_anchor_time_raises(tmp_path):
+    path = _write(
+        tmp_path / "c.toml",
+        MINIMAL_LLM
+        + "[learners.alex]\ndisplay_name='Alex'\nanchor_time='7am'\ntimezone='Europe/Warsaw'\n",
+    )
+    with pytest.raises(ConfigError, match="anchor_time"):
+        load_config(path, load_secrets=False)
+
+
+def test_unknown_timezone_raises(tmp_path):
+    path = _write(
+        tmp_path / "c.toml",
+        MINIMAL_LLM
+        + "[learners.alex]\ndisplay_name='Alex'\nanchor_time='07:15'\ntimezone='Mars/Olympus'\n",
+    )
+    with pytest.raises(ConfigError, match="Unknown timezone"):
+        load_config(path, load_secrets=False)
+
+
+def test_missing_learner_key_raises(tmp_path):
+    path = _write(
+        tmp_path / "c.toml", MINIMAL_LLM + "[learners.alex]\ndisplay_name='Alex'\n"
+    )
+    with pytest.raises(ConfigError, match="Missing \\[learners.alex\\] key"):
+        load_config(path, load_secrets=False)
+
+
+def test_defaults_when_new_sections_absent(tmp_path):
+    """A config predating T-06 still loads — the new sections are all optional."""
+    path = _write(tmp_path / "c.toml", MINIMAL_LLM)
+    cfg = load_config(path, load_secrets=False)
+    assert cfg.telegram.token_env_var == "TELEGRAM_BOT_TOKEN"
+    assert cfg.chats.allowed_ids() == set()
+    assert cfg.learners == {}
+    assert cfg.logs.dir == tmp_path / "logs"
+
+
+def test_get_bot_token_from_env(tmp_config, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:from-env")
+    assert get_bot_token(tmp_config) == "123456:from-env"
+
+
+def test_get_bot_token_from_dotenv(tmp_config, monkeypatch):
+    """Same env -> .env -> clear error path as the LLM key, one implementation."""
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    _write(tmp_config.secrets.env_path, "TELEGRAM_BOT_TOKEN=123456:from-dotenv\n")
+    assert get_bot_token(tmp_config) == "123456:from-dotenv"
+
+
+def test_get_bot_token_missing_raises_with_botfather_hint(tmp_config, monkeypatch):
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    with pytest.raises(ConfigError) as excinfo:
+        get_bot_token(tmp_config)
+    message = str(excinfo.value)
+    assert "TELEGRAM_BOT_TOKEN not set" in message
+    assert "BotFather" in message
+    assert str(tmp_config.secrets.env_path) in message
+
+
+def test_get_secret_honours_a_configured_env_var_name(tmp_config, monkeypatch):
+    """The token env var name is itself a config knob."""
+    monkeypatch.setenv("SOME_OTHER_NAME", "abc")
+    assert get_secret(tmp_config, "SOME_OTHER_NAME") == "abc"

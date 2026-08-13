@@ -25,3 +25,43 @@ db_path = "data/babciobot.db"
 # /v1/models actually returns.
 correction = "deepseek-v4-flash:preview"  # efficient flash variant; good latency for per-message fixes
 grading    = "glm-5.2"                    # strongest model; T-08 may swap either
+
+[telegram]
+# Long-polling (getUpdates) — no public IP, no webhook, no inbound firewall hole.
+# The token itself never lives here: only the name of the env/.env key holding it.
+token_env_var = "TELEGRAM_BOT_TOKEN"
+bot_username = "babciobot"          # without @; used to spot mentions in the group
+poll_interval_seconds = 1.0         # pause between getUpdates polls
+poll_timeout_seconds = 30           # long-poll hold time
+drop_pending_updates = true         # on restart, discard the backlog (no replayed drills)
+
+[chats]
+# The three chat ids from T-03 / FYR-180. 0 = NOT CONFIGURED YET — placeholders, not
+# real ids. Capture them by starting the bot, messaging it from each chat and running
+# /status there (it prints the chat id), then paste the numbers in and restart.
+# Group ids are negative (supergroups look like -1001234567890); DM ids are positive.
+# While every id is 0 the bot answers anywhere (bootstrap mode). As soon as one is set,
+# only the configured chats are served.
+group = 0
+alex = 0
+olga = 0
+
+[learners.alex]
+# Anchor times are wall-clock in the learner's own timezone, never the Mac's locale
+# (a travelling laptop must not move the 07:15 session). T-07 reads these.
+display_name = "Alex"
+anchor_time = "07:15"
+timezone = "Europe/Warsaw"
+
+[learners.olga]
+display_name = "Olga"
+anchor_time = "21:00"
+timezone = "Europe/Warsaw"
+
+[logs]
+# Rotating log files — launchd (FYR-184) tails these; stdout alone is not enough for a
+# service running unattended. Relative paths resolve against the repo root.
+dir = "logs"
+level = "INFO"
+max_bytes = 1000000
+backup_count = 5
