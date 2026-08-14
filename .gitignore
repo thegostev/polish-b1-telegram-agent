@@ -8,8 +8,9 @@ __pycache__/
 # Secrets — never commit, never in the vault
 .env
 
-# Runtime data (SQLite logs)
+# Runtime data (SQLite + rotating bot logs)
 data/
+logs/
 *.db
 *.db-journal
 
