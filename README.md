@@ -2,8 +2,10 @@
 
 Telegram bot coaching Alex and Olga toward a Polish B1 certificate (TELC Język polski
 B1-B2 Dual, 17-18 October 2026). Built ticket by ticket; this snapshot has the LLM client
-layer (FYR-187), the repo/config skeleton (FYR-181) and the long-polling Telegram app
-with echo + `/status` (FYR-183).
+layer (FYR-187), the repo/config skeleton (FYR-181), the long-polling Telegram app with
+echo + `/status` (FYR-183), the pedagogy-agnostic SQLite core schema (FYR-182), the
+per-learner session state machine and its card-loop seam (FYR-190), the verified golden
+set (FYR-193) and the model benchmark harness (FYR-194).
 
 Repo home is `~/Projects/babciobot/` — outside the iCloud-synced vault, because the `.env`
 next to it holds the bot token.
@@ -21,12 +23,18 @@ babciobot/
 │   │   ├── handlers.py    # /start, /status, echo — thin async callbacks over pure logic
 │   │   ├── status.py      # the /status report, built as data so it is testable offline
 │   │   └── logging_setup.py  # rotating log files for an unattended service
+│   ├── db/                # the SQLite core schema, pedagogy-agnostic (FYR-182)
+│   ├── session/           # per-learner session lifecycle + the card-loop seam (FYR-190)
 │   └── llm/               # LLM client, llm_calls log, per-job schemas (FYR-187)
 ├── scripts/
 │   ├── run_bot.py         # run the bot (one command; launchd calls this — FYR-184)
-│   └── correct.py         # Polish correction smoke test (FYR-187)
-├── data/                  # SQLite (gitignored)
+│   ├── correct.py         # Polish correction smoke test (FYR-187)
+│   └── benchmark/         # model benchmark: correction + telc grading (FYR-194)
+│       └── data/          # committed telc rubric, prompts, model list, provenance
+├── data/
+│   └── golden/            # the verified golden set (FYR-193) — committed source data
 ├── logs/                  # rotating bot logs (gitignored)
+├── docs/                  # core-schema.md, session-state-machine.md
 └── tests/unit/            # offline tests: no network, no token, Telegram mocked
 ```
 
@@ -102,6 +110,29 @@ tail -f logs/babciobot.log                                # 5. watch it come bac
 
 Line 4 needs the launchd plist from **FYR-184**; until it lands, restart by hand:
 `Ctrl-C` the running process and `.venv/bin/python scripts/run_bot.py &`.
+
+## Sessions — the state machine under the daily anchor (FYR-190)
+
+A session is one anchor occurrence for one learner: it is *scheduled* when the day is
+planned, *open* once the bot starts running it, and closes as *completed*, *timed_out*,
+*missed* or *cancelled*. Every transition is a committed SQLite write, so a restart
+rebuilds the picture with a SELECT rather than a replay, and `SessionMachine.sweep()` is
+the single call boot catch-up (FYR-191) makes. The lifecycle is deliberately
+pedagogy-agnostic — no cards, no boxes, no scoring — so that T-09's choice of learning
+approach is not pre-empted; what a session *contains* arrives through
+`babciobot.session.seam`. Diagram and reasoning: `docs/session-state-machine.md`; the
+tables it writes: `docs/core-schema.md`.
+
+## Benchmark — picking the correction and grading models (FYR-194)
+
+`scripts/benchmark/` runs every shortlisted model over both jobs: correcting the
+`data/golden/` sentences (FYR-193, including the controls that must be left untouched)
+and grading writing scripts against the telc rubric. The rubric text, the writing
+prompts, the criterion I lookup and the model list are committed under
+`scripts/benchmark/data/` with `PROVENANCE.md` — grounding the grader in the published
+rubric rather than model memory is the whole point, so those files are source, not
+runtime, and the `.gitignore` is anchored to the repo root to keep them tracked. Usage:
+`scripts/benchmark/README.md`.
 
 ## Test
 
