@@ -1,0 +1,12 @@
+// SYNTHETIC fixture for tests/unit/test_benchmark.py — NOT the golden set.
+// The real golden set is FYR-193's data/golden/corrections.jsonl (~20 records, sources
+// verified against wsjp.pl / Wiktionary). This file exists so the benchmark's tests and
+// its --dry-run path work standalone in a clone that does not have FYR-193 yet. The
+// Polish here is hand-written for FYR-194 and carries NO verification standing: never
+// use it for the FYR-195 decision.
+{"id": "fx-01", "input": "Słucham muzykę.", "corrected": "Słucham muzyki.", "error_type": "rekcja", "explanation_pl": "Czasownik „słuchać\" wymaga dopełniacza.", "explanation_en": "The verb 'słuchać' governs the genitive.", "sources": ["fixture — not verified"]}
+{"id": "fx-02", "input": "Kupiłem nowy диван.", "corrected": "Kupiłem nowy dywan.", "error_type": "kalka", "explanation_pl": "Rosyjskie „диван\" to po polsku kanapa; „dywan\" to inny wyraz.", "explanation_en": "Russian interference.", "sources": ["fixture — not verified"]}
+{"id": "fx-03", "input": "Ja jest w domu.", "corrected": "Jestem w domu.", "error_type": "koniugacja", "explanation_pl": "Pierwsza osoba: jestem.", "explanation_en": "Wrong person of 'być'.", "sources": ["fixture — not verified"], "acceptable_alternatives": ["Ja jestem w domu."]}
+{"id": "fx-04", "input": "Dzisiaj jest ładna pogoda.", "corrected": "Dzisiaj jest ładna pogoda.", "error_type": "none", "explanation_pl": "Zdanie jest poprawne.", "explanation_en": "Control — already correct.", "sources": ["fixture — not verified"]}
+{"id": "fx-05", "input": "Lubię czytać książki po polsku.", "corrected": "Lubię czytać książki po polsku.", "error_type": "none", "explanation_pl": "Zdanie jest poprawne.", "explanation_en": "Control — already correct.", "sources": ["fixture — not verified"]}
+{"id": "fx-06", "input": "Idę do sklep.", "corrected": "Idę do sklepu.", "error_type": "przypadek", "explanation_pl": "Po „do\" dopełniacz: do sklepu.", "explanation_en": "'do' takes the genitive.", "sources": ["fixture — not verified"]}
