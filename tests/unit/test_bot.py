@@ -150,6 +150,43 @@ def test_is_addressed_to_bot():
     assert not handlers.is_addressed_to_bot("hej", "babciobot")
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "@babciobot",
+        "hej @babciobot jak leci",
+        "@babciobot, cześć",
+        "@BabcioBot pomóż",
+        "(@babciobot)",
+    ],
+)
+def test_a_real_mention_is_recognised(text):
+    assert handlers.is_addressed_to_bot(text, "babciobot")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "hej @babciobot2 jak leci",  # a different bot in the same group
+        "@babciobotics ma nowy model",
+        "@nie_babciobot",
+        "napisz babciobot",  # no @ at all
+    ],
+)
+def test_another_bots_mention_does_not_address_this_one(text):
+    """A substring test made @babciobot answer messages meant for @babciobot2."""
+    assert not handlers.is_addressed_to_bot(text, "babciobot")
+
+
+def test_group_echo_ignores_a_message_addressed_to_another_bot():
+    assert (
+        handlers.compose_echo(
+            "@babciobot2 przetłumacz to", chat_type=SUPERGROUP, bot_username="babciobot"
+        )
+        is None
+    )
+
+
 @pytest.mark.asyncio
 async def test_echo_handler_replies_in_dm(configured_config):
     update = make_update("Ja jest w domu", chat_id=111111, chat_type=PRIVATE)
@@ -232,6 +269,45 @@ def test_status_reports_a_reachable_database(tmp_path):
     report = collect_status(config, started_at=datetime.now(tz=timezone.utc))
     assert report.db_ok
     assert "database: ok" in report.as_text()
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_status_does_not_leak_paths_or_model_ids(tmp_config):
+    """In bootstrap mode /status answers *anyone* — so it must not tell a stranger where
+    the bot lives, what it stores or what it costs. The chat id, which is the whole point
+    of bootstrap mode, stays."""
+    update = make_update("/status", chat_id=777, chat_type=PRIVATE)
+    await handlers.status_command(update, make_context(tmp_config))
+    text = update.effective_message.replies[0]
+
+    assert "this chat: 777" in text  # id capture still works — FYR-180 depends on it
+    assert "bootstrap" in text
+    assert str(tmp_config.storage.db_path) not in text
+    assert str(tmp_config.logs.dir) not in text
+    assert "fake-model" not in text and "fake-grader" not in text
+    assert "2 configured" in text
+
+
+def test_configured_status_still_shows_the_operational_detail(configured_config):
+    """The redaction is bootstrap-only; once the allowlist is live the report is full."""
+    text = collect_status(configured_config, started_at=datetime.now(tz=timezone.utc)).as_text()
+    assert str(configured_config.storage.db_path) in text
+    assert str(configured_config.logs.dir) in text
+    assert "correction=fake-model" in text
+
+
+def test_check_database_handles_a_path_with_uri_metacharacters(tmp_path):
+    """`file:{path}?mode=ro` breaks on a directory named e.g. 'babcio (v2)?draft'."""
+    awkward = tmp_path / "babcio (v2)?draft#1"
+    awkward.mkdir()
+    db = awkward / "bot.db"
+    conn = sqlite3.connect(db)
+    conn.execute("create table learners (id integer primary key)")
+    conn.commit()
+    conn.close()
+
+    ok, detail = check_database(db)
+    assert ok and "1 tables" in detail
 
 
 def test_check_database_does_not_create_the_file(tmp_path):

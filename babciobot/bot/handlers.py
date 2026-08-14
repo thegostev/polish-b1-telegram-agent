@@ -19,8 +19,11 @@ a stranger or a mistake, and replying to it teaches a stranger the bot exists).
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import re
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Any
 
 from telegram import Update
@@ -58,6 +61,22 @@ def chat_allowed(config: Config, chat_id: int) -> bool:
     return chat_id in allowed
 
 
+@lru_cache(maxsize=8)
+def _mention_pattern(bot_username: str) -> re.Pattern[str]:
+    """Compile a word-boundary matcher for ``@bot_username``.
+
+    A plain substring test says ``@babciobot2`` and ``@babciobotics`` are addressing
+    ``@babciobot``, which in the shared group means the bot answers messages meant for a
+    different bot. Telegram usernames are ``[A-Za-z0-9_]``, so the mention ends where a
+    character outside that class does; the lookbehind stops ``@@babciobot`` and
+    ``@not_babciobot`` from counting too.
+
+    Args:
+        bot_username: Bot username without the leading ``@``.
+    """
+    return re.compile(rf"(?<![\w@])@{re.escape(bot_username)}(?!\w)", re.IGNORECASE)
+
+
 def strip_bot_mention(text: str, bot_username: str) -> str:
     """Remove ``@bot_username`` mentions from a message body, collapsing whitespace.
 
@@ -88,7 +107,7 @@ def is_addressed_to_bot(
     """
     if reply_to_bot:
         return True
-    return f"@{bot_username}".lower() in text.lower()
+    return _mention_pattern(bot_username).search(text) is not None
 
 
 def compose_echo(
@@ -179,7 +198,10 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     if gated is None:
         return
     chat_id, _ = gated
-    report = collect_status(config, started_at=_started_at(context))
+    # collect_status opens the SQLite file and stats it; with a locked database that
+    # blocks for up to check_database's two-second timeout, and blocking here stalls
+    # long polling for every chat. Off the event loop it goes.
+    report = await asyncio.to_thread(collect_status, config, started_at=_started_at(context))
     log.info("status requested chat_id=%s db_ok=%s", chat_id, report.db_ok)
     await update.effective_message.reply_text(report.as_text(current_chat_id=chat_id))
 

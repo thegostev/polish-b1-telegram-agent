@@ -15,6 +15,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 from babciobot.config import Config, LearnerConfig
 
@@ -60,10 +61,20 @@ class StatusReport:
     def as_text(self, current_chat_id: int | None = None) -> str:
         """Render the report as the plain-text message the bot sends.
 
+        **Bootstrap mode redacts the deployment detail.** With no chat ids configured the
+        allowlist cannot be enforced, so anyone who finds ``@babciobot`` gets an answer —
+        that is the price of the id-capture workflow FYR-180 needs. It is not a reason to
+        hand a stranger the absolute SQLite path, the absolute log path and the model ids;
+        those say where the bot runs, what it stores and what it costs, and none of them
+        are needed to copy a chat id out of the reply. So while the allowlist is empty the
+        paths and model ids are replaced by a "configured / not configured" summary. Once
+        the ids are in ``config.toml`` the reply is the full report again.
+
         Args:
             current_chat_id: Id of the chat ``/status`` was called from. Included so Alex
                 can read the chat id straight off the reply while filling in [chats].
         """
+        redact = self.bootstrap_mode
         lines = [
             f"babciobot @{self.bot_username} — alive",
             f"uptime: {_format_uptime(self.uptime)} "
@@ -93,11 +104,16 @@ class StatusReport:
             )
 
         lines.append(f"database: {'ok' if self.db_ok else 'PROBLEM'} — {self.db_detail}")
-        lines.append(f"  path: {self.db_path}")
+        if not redact:
+            lines.append(f"  path: {self.db_path}")
 
-        models = ", ".join(f"{job}={model}" for job, model in sorted(self.models.items()))
-        lines.append(f"models: {models or '(none configured)'}")
-        lines.append(f"logs: {self.log_path}")
+        if redact:
+            lines.append(f"models: {len(self.models)} configured (hidden until [chats] is set)")
+            lines.append("logs: (hidden until [chats] is set)")
+        else:
+            models = ", ".join(f"{job}={model}" for job, model in sorted(self.models.items()))
+            lines.append(f"models: {models or '(none configured)'}")
+            lines.append(f"logs: {self.log_path}")
         return "\n".join(lines)
 
 
@@ -133,11 +149,32 @@ def next_anchor(learner: LearnerConfig, now: datetime) -> datetime:
     return candidate
 
 
+def _read_only_uri(db_path: Path) -> str:
+    """Build a ``file:...?mode=ro`` URI for a path, escaped.
+
+    An f-string is wrong here: SQLite parses everything after the first ``?`` as query
+    parameters and treats ``#`` as a fragment, so a perfectly legal directory name like
+    ``~/Dropbox/babcio (v2)?draft`` produces a URI that either fails to open or opens
+    something else. ``quote`` escapes both, and leaves ``/`` alone.
+
+    Args:
+        db_path: Path to the SQLite database.
+
+    Returns:
+        The URI to hand to ``sqlite3.connect(..., uri=True)``.
+    """
+    return f"file:{quote(str(db_path))}?mode=ro"
+
+
 def check_database(db_path: Path) -> tuple[bool, str]:
     """Probe the SQLite file read-only, without creating it.
 
     A missing file is reported, not created: the bot must never mask the case where the
     schema (Lane 1 / FYR-182) has not been applied yet.
+
+    Blocking: it opens a file, waits up to two seconds on a lock, and stats the file.
+    Callers on the event loop must run it (or :func:`collect_status`, which calls it) in a
+    thread — see :func:`babciobot.bot.handlers.status_command`.
 
     Args:
         db_path: Path to the SQLite database.
@@ -148,7 +185,7 @@ def check_database(db_path: Path) -> tuple[bool, str]:
     if not db_path.exists():
         return False, "file missing (schema not applied yet?)"
     try:
-        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)
+        conn = sqlite3.connect(_read_only_uri(db_path), uri=True, timeout=2.0)
     except sqlite3.Error as exc:  # pragma: no cover - platform-specific failure
         return False, f"cannot open: {exc}"
     try:
