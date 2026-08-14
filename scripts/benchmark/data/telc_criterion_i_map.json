@@ -1,0 +1,24 @@
+{
+  "source": "telc mock exam 'Egzamin próbny 1 — telc Język polski B1·B2 Szkoła', © telc GmbH 2013, booklet page 33, table 'Możliwa kombinacja ocen otrzymanych za trzy punkty wytyczne'. Extracted 2026-08-13 for FYR-194. See PROVENANCE.md.",
+  "note": "Keys are the three guiding-point marks sorted by strength (++ > + > Ø), joined with commas. The table is exhaustive: every multiset of three marks appears exactly once, so criterion I is fully mechanical once the marks are fixed.",
+  "marks": ["++", "+", "Ø"],
+  "map": {
+    "++,++,++": 5,
+    "++,++,+": 4,
+    "++,+,+": 3,
+    "++,++,Ø": 3,
+    "+,+,+": 3,
+    "++,+,Ø": 2,
+    "++,Ø,Ø": 2,
+    "+,+,Ø": 2,
+    "+,Ø,Ø": 1,
+    "Ø,Ø,Ø": 0
+  },
+  "band_thresholds": {
+    "note": "Module band from the 20-point total, mock p. 37.",
+    "B2_min": 15,
+    "B1_min": 7,
+    "below_B1_max": 6
+  },
+  "zero_rule": "Off-topic (nie na temat) => criteria I, II, III and IV are all zero. Task merely misunderstood => criterion I is zero, criteria II-IV are rated normally. (Mock p. 33 footnote.)"
+}

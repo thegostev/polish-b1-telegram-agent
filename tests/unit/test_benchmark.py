@@ -23,6 +23,7 @@ from scripts.benchmark import report, runner, weights as W
 from scripts.benchmark.golden import (
     GoldenRecord,
     GoldenSetError,
+    SuspectRecordWarning,
     count_controls,
     load_golden_set,
     normalise,
@@ -31,8 +32,10 @@ from scripts.benchmark.prompts import build_correction_messages, build_grading_m
 from scripts.benchmark.rubric import (
     RatedSample,
     RatedSamplesError,
+    RubricError,
     band_for_total,
     criterion_i_from_marks,
+    load_band_thresholds,
     load_criteria_text,
     load_writing_samples,
     load_writing_tasks,
@@ -156,14 +159,30 @@ def test_control_with_differing_correction_is_rejected(tmp_path):
         load_golden_set(path)
 
 
-def test_non_control_with_identical_correction_is_rejected(tmp_path):
+def test_non_control_with_identical_correction_is_skipped_not_fatal(tmp_path):
+    """One unscoreable record must not kill the whole benchmark run."""
+    path = tmp_path / "g.jsonl"
+    path.write_text(
+        json.dumps({"id": "bad", "input": "A.", "corrected": "A!", "error_type": "rekcja"})
+        + "\n"
+        + json.dumps({"id": "ok", "input": "Ide.", "corrected": "Idę.", "error_type": "ortografia"})
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.warns(SuspectRecordWarning, match="'bad'"):
+        records = load_golden_set(path)
+    assert [r.id for r in records] == ["ok"]
+
+
+def test_a_file_of_only_unscoreable_records_still_fails(tmp_path):
     path = tmp_path / "g.jsonl"
     path.write_text(
         json.dumps({"id": "x", "input": "A.", "corrected": "A.", "error_type": "rekcja"}) + "\n",
         encoding="utf-8",
     )
-    with pytest.raises(GoldenSetError, match="error_type='none'"):
-        load_golden_set(path)
+    with pytest.warns(SuspectRecordWarning):
+        with pytest.raises(GoldenSetError, match="every record was skipped"):
+            load_golden_set(path)
 
 
 def test_duplicate_ids_rejected(tmp_path):
@@ -385,6 +404,17 @@ def test_mark_glyph_variants_are_accepted():
 )
 def test_band_thresholds_match_the_mock(total, band):
     assert band_for_total(total) == band
+
+
+def test_band_thresholds_load_from_the_committed_file():
+    thresholds = load_band_thresholds()
+    assert thresholds == {"B2_min": 15, "B1_min": 7, "below_B1_max": 6}
+
+
+def test_missing_band_thresholds_file_raises_rubric_error(tmp_path):
+    """Same failure mode as its siblings, so the CLI reports it the same way."""
+    with pytest.raises(RubricError, match="Band thresholds not found"):
+        load_band_thresholds(tmp_path / "nope.json")
 
 
 def test_committed_criteria_text_carries_provenance_and_the_real_rubric():

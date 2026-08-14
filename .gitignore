@@ -8,8 +8,10 @@ __pycache__/
 # Secrets — never commit, never in the vault
 .env
 
-# Runtime data (SQLite logs)
-data/
+# Runtime data (SQLite logs). Anchored to the repo root on purpose: the bare `data/`
+# pattern matched at *any* depth and silently swallowed scripts/benchmark/data/, which is
+# committed source data (the telc rubric, prompts, model list, provenance), not runtime.
+/data/
 *.db
 *.db-journal
 

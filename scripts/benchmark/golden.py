@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
@@ -34,6 +35,19 @@ _TRAILING_PUNCT = " \t\n.!?;:"
 
 class GoldenSetError(Exception):
     """The golden set is missing, unreadable, or violates the FYR-193 contract."""
+
+
+class SuspectRecordError(GoldenSetError):
+    """One record is unusable, but the rest of the set is fine.
+
+    Raised by :func:`parse_record` for a fault that is local to a single record; the
+    file-level loader catches it, warns, and skips that record rather than aborting the
+    whole benchmark run over one bad line.
+    """
+
+
+class SuspectRecordWarning(UserWarning):
+    """Emitted by :func:`load_golden_set` for every record it skipped."""
 
 
 @dataclass(frozen=True)
@@ -97,7 +111,11 @@ def parse_record(data: dict[str, Any], *, where: str) -> GoldenRecord:
         The parsed record.
 
     Raises:
-        GoldenSetError: On a missing field or a broken control invariant.
+        GoldenSetError: On a missing field or a broken control invariant — a fault that
+            makes the whole file untrustworthy.
+        SuspectRecordError: On a fault local to this record (a non-control whose
+            ``corrected`` matches its ``input``). :func:`load_golden_set` downgrades this
+            to a warning and skips the record.
     """
     missing = [f for f in REQUIRED_FIELDS if f not in data or data[f] is None]
     if missing:
@@ -125,16 +143,25 @@ def parse_record(data: dict[str, Any], *, where: str) -> GoldenRecord:
             "otherwise every model that fixes it is scored as a false correction."
         )
     if not record.is_control and normalise(record.corrected) == normalise(record.input):
-        raise GoldenSetError(
+        raise SuspectRecordError(
             f"{where}: record {record.id!r} has error_type={record.error_type!r} but "
-            "'corrected' equals 'input'. Mark already-correct sentences with "
-            "error_type='none' so they are scored as controls."
+            "'corrected' equals 'input' once sentence-final punctuation is normalised — "
+            "so there is nothing for a model to fix and the record cannot be scored. "
+            "Either it is a punctuation-only fix (which normalise() deliberately ignores) "
+            "or it is an already-correct sentence that should carry error_type='none'."
         )
     return record
 
 
 def load_golden_set(path: Path, *, limit: int | None = None) -> list[GoldenRecord]:
     """Load and validate a golden-set JSONL file.
+
+    Structural faults (bad JSON, a missing field, a duplicate id, a broken control) are
+    fatal: they mean the file is not the artefact it claims to be. A record that merely
+    cannot be *scored* — a non-control whose ``corrected`` equals its ``input`` — is not
+    fatal. It is skipped with a :class:`SuspectRecordWarning` naming the record, because
+    one punctuation-only fix in a 26-record set is a data nit, and killing the whole
+    benchmark run over it costs far more than the record is worth.
 
     Args:
         path: Path to the JSONL file.
@@ -143,10 +170,14 @@ def load_golden_set(path: Path, *, limit: int | None = None) -> list[GoldenRecor
             report says how many controls the slice contained.
 
     Returns:
-        Parsed records in file order.
+        Parsed records in file order, minus any that were skipped.
 
     Raises:
-        GoldenSetError: If the file is absent, malformed, empty, or violates the contract.
+        GoldenSetError: If the file is absent, malformed, empty, violates the contract, or
+            every record in it was skipped.
+
+    Warns:
+        SuspectRecordWarning: Once per skipped record.
     """
     path = Path(path)
     if not path.exists():
@@ -160,6 +191,7 @@ def load_golden_set(path: Path, *, limit: int | None = None) -> list[GoldenRecor
 
     records: list[GoldenRecord] = []
     seen: set[str] = set()
+    skipped: list[str] = []
     for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         stripped = line.strip()
         if not stripped or stripped.startswith("//"):
@@ -171,13 +203,23 @@ def load_golden_set(path: Path, *, limit: int | None = None) -> list[GoldenRecor
             raise GoldenSetError(f"{where}: not valid JSON: {exc}") from exc
         if not isinstance(data, dict):
             raise GoldenSetError(f"{where}: expected a JSON object, got {type(data).__name__}.")
-        record = parse_record(data, where=where)
+        try:
+            record = parse_record(data, where=where)
+        except SuspectRecordError as exc:
+            skipped.append(str(data.get("id", f"line {lineno}")))
+            warnings.warn(f"skipping unscoreable golden record — {exc}", SuspectRecordWarning, stacklevel=2)
+            continue
         if record.id in seen:
             raise GoldenSetError(f"{where}: duplicate record id {record.id!r}.")
         seen.add(record.id)
         records.append(record)
 
     if not records:
+        if skipped:
+            raise GoldenSetError(
+                f"{path}: every record was skipped as unscoreable "
+                f"({', '.join(skipped)}). There is nothing left to benchmark."
+            )
         raise GoldenSetError(f"{path} contains no records.")
     if limit is not None:
         records = records[:limit]

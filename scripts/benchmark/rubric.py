@@ -30,6 +30,12 @@ CRITERIA_PATH = DATA_DIR / "telc_writing_criteria.md"
 PROMPTS_PATH = DATA_DIR / "telc_writing_prompts.json"
 CRITERION_I_MAP_PATH = DATA_DIR / "telc_criterion_i_map.json"
 
+#: The published band thresholds (mock p. 37) live in the *same* file as the criterion I
+#: lookup: both are small published tables extracted from the same booklet in one pass, and
+#: splitting them would mean two provenance headers for one source. This alias exists so
+#: the loader below reads a name that says what it is loading.
+BAND_THRESHOLDS_PATH = CRITERION_I_MAP_PATH
+
 #: Canonical criterion keys, in telc's order (I-IV).
 CRITERION_KEYS = ("wykonanie_zadania", "kompozycja", "poprawnosc", "slownictwo")
 
@@ -150,8 +156,25 @@ def load_criterion_i_map(path: Path | None = None) -> dict[str, int]:
 
 
 def load_band_thresholds(path: Path | None = None) -> dict[str, int]:
-    """Load the published writing-module band thresholds (mock p. 37)."""
-    target = Path(path) if path else CRITERION_I_MAP_PATH
+    """Load the published writing-module band thresholds (mock p. 37).
+
+    The thresholds are stored under ``band_thresholds`` in the criterion I map file
+    (:data:`BAND_THRESHOLDS_PATH`, the same file as :func:`load_criterion_i_map` reads) —
+    see that constant for why.
+
+    Args:
+        path: Override for the data file. Defaults to :data:`BAND_THRESHOLDS_PATH`.
+
+    Returns:
+        Threshold name → point value, ignoring the non-numeric ``note`` entry.
+
+    Raises:
+        RubricError: If the file is absent — same failure mode, same exception type as
+            every other loader in this module.
+    """
+    target = Path(path) if path else BAND_THRESHOLDS_PATH
+    if not target.exists():
+        raise RubricError(f"Band thresholds not found at {target}.")
     data = json.loads(target.read_text(encoding="utf-8"))
     return {str(k): int(v) for k, v in data["band_thresholds"].items() if isinstance(v, int)}
 
