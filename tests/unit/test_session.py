@@ -22,12 +22,14 @@ from babciobot.session import (
     TERMINAL_STATES,
     Delivery,
     IllegalTransitionError,
+    InstantFormatError,
     ManualClock,
     PLACEHOLDER_TEXT,
     PlaceholderSeam,
     ReplyOutcome,
     Session,
     SessionMachine,
+    SessionNotOpenError,
     SessionRepository,
     SessionRunner,
     SessionSeam,
@@ -141,6 +143,54 @@ def test_rescheduling_does_not_clobber_a_session_in_flight(machine):
 def test_schedule_rejects_an_unknown_learner(machine):
     with pytest.raises(sqlite3.IntegrityError):
         machine.schedule(999, ANCHOR)
+
+
+# --- one instant, one row: the string-spelling trap ---------------------------------
+
+
+SPELLINGS = [
+    "2026-08-14T05:15:00+00:00",  # what to_iso emits
+    "2026-08-14T05:15:00Z",  # what most other tools emit
+    "2026-08-14 05:15:00",  # what SQLite's own datetime() emits
+    "2026-08-14T07:15:00+02:00",  # Alex's local wall clock, same instant
+]
+
+
+@pytest.mark.parametrize("spelling", SPELLINGS)
+def test_every_spelling_of_the_anchor_is_stored_canonically(machine, spelling):
+    assert machine.schedule(1, spelling).scheduled_for == to_iso(ANCHOR)
+
+
+def test_three_spellings_of_one_instant_collapse_to_one_row(machine, conn):
+    """UNIQUE (learner_id, scheduled_for) is a *string* comparison: unless every caller
+    spells the instant identically, ON CONFLICT never fires and boot catch-up schedules
+    the learner two or three times over."""
+    ids = {machine.schedule(1, spelling).id for spelling in SPELLINGS}
+    assert len(ids) == 1
+    rows = conn.execute("SELECT COUNT(*) FROM sessions WHERE learner_id = 1").fetchone()[0]
+    assert rows == 1
+
+
+@pytest.mark.parametrize("spelling", SPELLINGS)
+def test_find_locates_the_row_whatever_the_spelling(machine, spelling):
+    created = machine.schedule(1, ANCHOR)
+    assert machine.find(1, spelling) == created
+
+
+def test_a_z_spelled_row_at_the_cutoff_is_still_found_by_the_sweep(machine, clock):
+    """'Z' > '+' in a string compare, so a Z-spelled row exactly at the cutoff used to
+    sort *after* it and stay invisible to scheduled_before for a whole hour."""
+    session = machine.schedule(1, "2026-08-14T05:15:00Z")
+    clock.set(ANCHOR + timedelta(minutes=30))  # cutoff == the anchor exactly
+    assert [s.id for s in machine.missed_due()] == [session.id]
+    assert machine.sweep().missed[0].id == session.id
+
+
+@pytest.mark.parametrize("junk", ["", "tomorrow", "07:15", "2026-13-40T99:99:99+00:00"])
+def test_an_unparseable_instant_is_refused_not_stored(machine, conn, junk):
+    with pytest.raises(InstantFormatError, match="not a parseable instant"):
+        machine.schedule(1, junk)
+    assert conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
 
 
 # --- legal transitions -------------------------------------------------------------
@@ -368,6 +418,20 @@ def test_reply_to_a_closed_session_raises(machine):
     machine.time_out(session.id)
     with pytest.raises(IllegalTransitionError):
         machine.record_reply(session.id)
+
+
+def test_late_reply_error_describes_the_reply_not_a_transition(machine):
+    """Nobody asked to move timed_out -> open; the log line must not claim they did."""
+    session = _opened(machine)
+    machine.time_out(session.id)
+    with pytest.raises(SessionNotOpenError) as excinfo:
+        machine.record_reply(session.id)
+    message = str(excinfo.value)
+    assert "cannot record a reply" in message
+    assert "timed_out" in message
+    assert "illegal transition" not in message
+    assert "-> open" not in message
+    assert excinfo.value.current is SessionState.TIMED_OUT
 
 
 def test_reply_to_a_session_that_never_opened_raises(machine):

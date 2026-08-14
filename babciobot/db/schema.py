@@ -293,13 +293,28 @@ def init_db(path: str | Path) -> Path:
                 f"the existing tables. There is no migration runner yet: delete the file "
                 f"and let it be recreated, or add babciobot/db/migrations.py."
             )
-        with conn:  # one transaction: either the whole schema lands or none of it
+        # One transaction covering the DDL *and* the version stamp, so a kill in between
+        # cannot leave a fully-created database stamped version 0 — which the guard above
+        # would then read as "unstamped, complete it", the one case it lets through.
+        #
+        # The BEGIN is explicit and deliberate. sqlite3's legacy isolation_level ('') only
+        # opens an implicit transaction for DML, so a bare `with conn:` around CREATE TABLE
+        # and PRAGMA opens no transaction at all and rolls nothing back — verified. Inside
+        # an explicit transaction both DDL and `PRAGMA user_version` are transactional
+        # (the version lives in the database header, which is written like any other page).
+        # `PRAGMA journal_mode` is the one that genuinely cannot run here; connect() has
+        # already set it.
+        conn.execute("BEGIN IMMEDIATE;")
+        try:
             for table in TABLES:
                 conn.execute(table.ddl)
                 for index_sql in table.indexes:
                     conn.execute(index_sql)
-        # PRAGMA cannot be parameterised and does not run inside the transaction above.
-        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
+            # user_version cannot be parameterised; SCHEMA_VERSION is an int constant.
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
+        except BaseException:
+            conn.rollback()
+            raise
         conn.commit()
     finally:
         conn.close()

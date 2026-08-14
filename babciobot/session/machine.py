@@ -32,11 +32,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Optional, Sequence
 
-from babciobot.session.clock import Clock, SystemClock, to_iso
+from babciobot.session.clock import Clock, SystemClock, normalise_instant, to_iso
 from babciobot.session.repository import SessionRepository
 from babciobot.session.state import (
     IllegalTransitionError,
     Session,
+    SessionNotOpenError,
     SessionState,
     TimeoutPolicy,
     UnknownSessionError,
@@ -120,16 +121,21 @@ class SessionMachine:
 
         Args:
             learner_id: ``learners.id``.
-            scheduled_for: The occurrence instant. A ``datetime`` is normalised to UTC
-                ISO8601; a string is stored as given and must already be in that format.
+            scheduled_for: The occurrence instant, as a ``datetime`` or an ISO8601
+                string. Either way it is normalised to one canonical UTC spelling before
+                it is stored — see
+                :func:`~babciobot.session.clock.normalise_instant` for why storing a
+                caller's spelling verbatim broke both the UNIQUE constraint and the
+                ordered sweeps.
 
         Returns:
             The session for that occurrence.
 
         Raises:
+            InstantFormatError: if ``scheduled_for`` is a string that is not an instant.
             sqlite3.IntegrityError: if ``learner_id`` does not exist.
         """
-        when = to_iso(scheduled_for) if isinstance(scheduled_for, datetime) else scheduled_for
+        when = normalise_instant(scheduled_for)
         return self._repo.insert_scheduled(learner_id, when, self.now_iso())
 
     # --- transitions --------------------------------------------------------------
@@ -201,14 +207,15 @@ class SessionMachine:
 
         Raises:
             UnknownSessionError: if there is no such row.
-            IllegalTransitionError: if the session is not open — a reply arriving after a
+            SessionNotOpenError: if the session is not open — a reply arriving after a
                 timeout is a real situation, and the bot layer should decide what to tell
-                the learner rather than have it swallowed here.
+                the learner rather than have it swallowed here. (A subclass of
+                ``IllegalTransitionError``, so existing handlers still catch it.)
         """
         if self._repo.record_reply(session_id, self.now_iso()):
             return self._require(session_id)
         session = self._require(session_id)
-        raise IllegalTransitionError(session_id, session.state, SessionState.OPEN)
+        raise SessionNotOpenError(session_id, session.state, "record a reply")
 
     def complete(self, session_id: int, reason: str = REASON_COMPLETED) -> Session:
         """Move ``open -> completed``: the work for this occurrence finished.
@@ -299,8 +306,15 @@ class SessionMachine:
         return self._repo.get(session_id)
 
     def find(self, learner_id: int, scheduled_for: str | datetime) -> Optional[Session]:
-        """Return the session for one learner's anchor occurrence, or ``None``."""
-        when = to_iso(scheduled_for) if isinstance(scheduled_for, datetime) else scheduled_for
+        """Return the session for one learner's anchor occurrence, or ``None``.
+
+        The instant is normalised the same way :meth:`schedule` normalises it, so a lookup
+        spelled ``...Z`` finds the row a ``datetime`` created.
+
+        Raises:
+            InstantFormatError: if ``scheduled_for`` is a string that is not an instant.
+        """
+        when = normalise_instant(scheduled_for)
         return self._repo.find(learner_id, when)
 
     def half_open(self) -> list[Session]:
@@ -343,8 +357,14 @@ class SessionMachine:
         return self._repo.recent_for_learner(learner_id, limit)
 
     def count_in_states(self, states: Sequence[SessionState], since: str | datetime) -> int:
-        """Count sessions in the given states scheduled at or after ``since``."""
-        when = to_iso(since) if isinstance(since, datetime) else since
+        """Count sessions in the given states scheduled at or after ``since``.
+
+        Raises:
+            InstantFormatError: if ``since`` is a string that is not an instant. The
+                comparison is lexical, so an unnormalised bound silently counts the wrong
+                rows — same hazard as :meth:`schedule`.
+        """
+        when = normalise_instant(since)
         return self._repo.count_in_states(states, when)
 
     def sweep(self) -> SweepResult:

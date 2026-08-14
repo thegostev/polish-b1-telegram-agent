@@ -21,7 +21,14 @@ See ``docs/session-state-machine.md`` for the diagram and the reasoning.
 
 from __future__ import annotations
 
-from babciobot.session.clock import Clock, ManualClock, SystemClock, to_iso
+from babciobot.session.clock import (
+    Clock,
+    InstantFormatError,
+    ManualClock,
+    SystemClock,
+    normalise_instant,
+    to_iso,
+)
 from babciobot.session.machine import (
     REASON_COMPLETED,
     REASON_MISSED,
@@ -44,6 +51,7 @@ from babciobot.session.state import (
     IllegalTransitionError,
     Session,
     SessionError,
+    SessionNotOpenError,
     SessionState,
     TimeoutPolicy,
     UnknownSessionError,
@@ -54,6 +62,7 @@ __all__ = [
     "Delivery",
     "HandledReply",
     "IllegalTransitionError",
+    "InstantFormatError",
     "LEGAL_TRANSITIONS",
     "ManualClock",
     "OpenedSession",
@@ -68,6 +77,7 @@ __all__ = [
     "SessionMachine",
     "SessionRepository",
     "SessionRunner",
+    "SessionNotOpenError",
     "SessionSeam",
     "SessionState",
     "SweepResult",
@@ -75,5 +85,6 @@ __all__ = [
     "TERMINAL_STATES",
     "TimeoutPolicy",
     "UnknownSessionError",
+    "normalise_instant",
     "to_iso",
 ]

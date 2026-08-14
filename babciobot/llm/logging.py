@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from babciobot.db.schema import CREATE_LLM_CALLS_SQL
+from babciobot.db.schema import CREATE_LLM_CALLS_SQL, connect
 
 PREVIEW_LEN = 200
 
@@ -28,10 +28,13 @@ class LlmCallsLog:
     """Append-only log of LLM call attempts in SQLite."""
 
     def __init__(self, db_path: Path) -> None:
+        # Through db.schema.connect, not sqlite3.connect: babciobot.db promises "one set
+        # of connection pragmas (foreign keys ON, WAL)", and this class is the one path
+        # that can *create* the database file. Opening it raw left foreign_keys at 0 on
+        # this connection and left a file created here in `delete` journal mode until
+        # some later init_db happened to flip it.
         self.db_path = Path(db_path).expanduser()
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(self.db_path)
-        self._conn.row_factory = sqlite3.Row  # enables row["col"] access
+        self._conn = connect(self.db_path)
         self._conn.execute(_CREATE_SQL)
         self._conn.commit()
 

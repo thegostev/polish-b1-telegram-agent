@@ -108,6 +108,34 @@ class IllegalTransitionError(SessionError):
         )
 
 
+class SessionNotOpenError(IllegalTransitionError):
+    """Raised when work that needs an open session arrives for a session that is not.
+
+    A subclass of :class:`IllegalTransitionError` because that is what callers already
+    catch and because the outcome is the same — the operation did not happen. It exists
+    for the *message*: a reply landing after a timeout is not a transition anybody asked
+    for, and logging it as "illegal transition timed_out -> open" sends whoever reads the
+    log looking for a caller that does not exist.
+    """
+
+    def __init__(self, session_id: int, current: SessionState, what: str) -> None:
+        """Args:
+        session_id: The session the operation was aimed at.
+        current: The state it is actually in.
+        what: What was attempted, as a noun phrase (e.g. ``"record a reply"``).
+        """
+        self.what = what
+        # Skip IllegalTransitionError.__init__: its message is the one we are replacing.
+        SessionError.__init__(
+            self,
+            f"session {session_id}: cannot {what} — the session is {current.value}, "
+            f"and only an open session accepts it. No transition was attempted."
+        )
+        self.session_id = session_id
+        self.current = current
+        self.target = SessionState.OPEN
+
+
 def is_legal(current: SessionState, target: SessionState) -> bool:
     """Return whether ``current -> target`` is an enumerated legal transition."""
     return target in LEGAL_TRANSITIONS[current]

@@ -360,6 +360,66 @@ def test_init_db_works_against_llm_calls_log_database(tmp_path):
         assert conn.execute("SELECT COUNT(*) FROM llm_calls").fetchone()[0] == 1
 
 
+def test_llm_calls_log_uses_the_projects_connection_pragmas(tmp_path):
+    """babciobot.db promises one set of pragmas; LlmCallsLog used to open the file raw,
+    so foreign keys were off on that connection and a file it created stayed in `delete`
+    journal mode until some later init_db happened to flip it."""
+    db = tmp_path / "log_first.db"
+    with LlmCallsLog(db) as log:
+        assert log._conn.execute("PRAGMA foreign_keys;").fetchone()[0] == 1
+        assert log._conn.execute("PRAGMA journal_mode;").fetchone()[0].lower() == "wal"
+
+    with connect(db) as conn:  # and the file itself is in WAL before init_db ever runs
+        assert conn.execute("PRAGMA journal_mode;").fetchone()[0].lower() == "wal"
+
+
+def test_llm_calls_log_creates_parent_directories(tmp_path):
+    """connect() must keep the mkdir LlmCallsLog used to do itself."""
+    db = tmp_path / "nested" / "deeper" / "bot.db"
+    LlmCallsLog(db).close()
+    assert db.exists()
+
+
+def test_schema_and_version_stamp_land_in_one_transaction(tmp_path, monkeypatch):
+    """A kill between the DDL and the stamp used to leave a complete but v0 database —
+    exactly the shape the guard in init_db reads as "unstamped, safe to complete"."""
+    from babciobot.db import schema as schema_module
+
+    db = tmp_path / "bot.db"
+
+    class KilledAtTheStamp:
+        """A connection that dies on the version stamp and nowhere else."""
+
+        def __init__(self, conn):
+            self._conn = conn
+
+        def execute(self, sql, *args, **kwargs):
+            if "user_version =" in sql:
+                raise KeyboardInterrupt("SIGKILL between the DDL and the stamp")
+            return self._conn.execute(sql, *args, **kwargs)
+
+        def __getattr__(self, name):
+            return getattr(self._conn, name)
+
+    real_connect = schema_module.connect
+    monkeypatch.setattr(
+        schema_module, "connect", lambda path: KilledAtTheStamp(real_connect(path))
+    )
+    with pytest.raises(KeyboardInterrupt):
+        init_db(db)
+    monkeypatch.undo()
+
+    with connect(db) as conn:
+        # Neither half landed: no half-built database claiming to be version 0.
+        assert schema_version(conn) == 0
+        assert _table_names(conn) == set()
+
+    init_db(db)  # and a retry after the crash completes normally
+    with connect(db) as conn:
+        assert schema_version(conn) == SCHEMA_VERSION
+        assert _table_names(conn) == CORE_TABLES
+
+
 def test_llm_calls_columns_match_after_either_creation_order(tmp_path):
     def columns(path) -> list[tuple[str, str, int]]:
         with connect(path) as conn:

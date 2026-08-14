@@ -31,6 +31,49 @@ def to_iso(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).isoformat()
 
 
+class InstantFormatError(ValueError):
+    """Raised when a caller hands in a timestamp string that is not an instant."""
+
+
+def normalise_instant(moment: str | datetime) -> str:
+    """Coerce a caller-supplied instant to the schema's one storage format.
+
+    ``sessions`` compares instants as *strings* — the ``UNIQUE (learner_id,
+    scheduled_for)`` constraint and every ``scheduled_for < ?`` window are lexical. That
+    only works if one instant has exactly one spelling. Passing a string straight through
+    breaks both: ``2026-08-14T05:15:00+00:00``, ``2026-08-14T05:15:00Z`` and
+    ``2026-08-14 05:15:00`` are the same moment but three distinct keys, so the UNIQUE
+    constraint never fires and boot catch-up double-schedules the learner; and ``'Z' >
+    '+'``, so a Z-spelled row exactly at a cutoff sorts *after* it and the missed-anchor
+    sweep misses it for an hour.
+
+    So every instant entering the repository goes through here first.
+
+    Args:
+        moment: A ``datetime`` (naive is read as UTC) or an ISO8601 string. ``Z``, a space
+            separator and a non-UTC offset are all accepted spellings; a naive string is
+            read as UTC.
+
+    Returns:
+        ISO8601 with a ``+00:00`` offset — the same output :func:`to_iso` produces.
+
+    Raises:
+        InstantFormatError: If a string cannot be parsed as an instant. Storing it
+            unparsed is what caused the duplicate-row bug; refusing it is the fix.
+    """
+    if isinstance(moment, datetime):
+        return to_iso(moment)
+    text = str(moment).strip()
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise InstantFormatError(
+            f"{moment!r} is not a parseable instant. Sessions store ISO8601 UTC "
+            "(e.g. '2026-08-14T05:15:00+00:00'); pass a datetime or an ISO8601 string."
+        ) from exc
+    return to_iso(parsed)
+
+
 class Clock(Protocol):
     """Anything that can say what time it is in UTC."""
 
