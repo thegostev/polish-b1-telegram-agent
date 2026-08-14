@@ -128,14 +128,21 @@ The bar is the same as the original 26. Do not lower it to make a category look 
 2. **B1 vocabulary and B1 topics only.** Everyday life, 8–12 words, no subordinate-clause
    towers.
 3. **The intended meaning must be unambiguous from the sentence itself**, especially for
-   false friends — `ff-dywan-kanapa` uses `stoi` and `na którym oglądamy filmy` precisely so
-   that "carpet" cannot be the intended reading.
+   false friends — `ff-dywan-kanapa` uses `stoi ... z miękkim oparciem` precisely so that
+   "carpet" cannot be the intended reading. Check this the hard way: write out the *smallest*
+   edit that makes the input correct without touching the false friend. If that edit exists
+   (`stoi` → `leży` did, before `oparcie` was added), the sentence is not forcing the target
+   and a correct grader would be scored as a miss.
 4. **Verify, then cite.** Fetch the source, read the entry, put its URL in `sources`. For
    rekcja the URL must be the entry that states the case, not a general dictionary landing
    page.
 5. **Check the input is actually wrong**, not just unusual. Idioms are the trap here:
    `iść za chlebem` is a real Polish idiom, which is why `rekcja-po-cel-acc` uses `mleko`.
-6. **Add a control** if the new sentence teaches a rule a grader could over-apply.
+6. **Add a control** if the new sentence teaches a rule a grader could over-apply — but the
+   control must not be a near-paraphrase of the error sentence. A control that differs from
+   its error sentence by a word or two is answered by priming rather than by grammar; use a
+   different verb and a different noun in the same construction (`control-genitive-negation`
+   uses `nie piję mocnej kawy` against `nie mam czasu`).
 7. Give it a stable `id`; never renumber or reuse an old one — benchmark history is keyed on
    it.
 8. Run `/tmp/venv312/bin/python -m pytest tests/unit -q`.
@@ -151,10 +158,10 @@ Recorded here rather than buried in `notes`:
   the same way. It is in because aspect is a separately graded category in the official B1
   grammar spec. Its citation is indirect but factual: Wiktionary's conjugation table for
   `napisać` has no present-tense row at all.
-- **`case-do-genitive`** cites the government of `do` from a verb schema (`uczęszczać + do
-  CZEGO`) because WSJP has no standalone case-labelled entry for the preposition `do`.
-- **`rekcja-po-cel-acc`**: WSJP glosses sense 8 of `po` as `wykładnik celu` without printing
-  a case label; the accusative is established by the entry's own corpus citations
-  (`po następne piwo`, `po pomoc`, `po zamówienie`).
+- **`case-do-genitive`** does not use wsjp.pl: WSJP has no standalone case-labelled entry for
+  the preposition `do`, and the pl.wiktionary `do` entry is marked `{{nieodm}}` with an empty
+  `{{składnia}}`, so neither states the case. The citation is SJP PWN's `do-` entry instead,
+  which states it directly: *"połączenie przyimka do z rzeczownikiem w dopełniaczu"*. An
+  earlier version cited it sideways, via `uczęszczać + do CZEGO`; that was below the bar.
 - No source disagreed with any correction in this set. If one ever does, the record must say
   so explicitly and the item should be considered for removal rather than left contested.

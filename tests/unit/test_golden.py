@@ -34,9 +34,15 @@ def test_default_path_points_at_the_committed_file():
 
 
 def test_every_record_validates(golden: list[GoldenRecord]):
-    """Loading is itself the validation — this pins the expected size."""
-    assert len(golden) >= 20
+    """Loading is itself the validation — this pins the exact committed size.
+
+    ``>= 20`` would let a record be dropped silently; the set is a fixed 21 error sentences
+    plus 5 controls, and a change to that split is a decision, not an accident.
+    """
     assert all(isinstance(r, GoldenRecord) for r in golden)
+    assert len(golden) == 26
+    assert len([r for r in golden if not r.is_control]) == 21
+    assert len([r for r in golden if r.is_control]) == 5
 
 
 def test_ids_are_unique(golden: list[GoldenRecord]):
@@ -71,11 +77,44 @@ def test_error_types_are_from_the_controlled_vocabulary(golden: list[GoldenRecor
 
 
 def test_the_five_setup_doc_traps_are_covered(golden: list[GoldenRecord]):
-    """Guardrail 6 names słuchać/dywan/meta-cel plus two more rekcja traps."""
+    """Guardrail 6's five named traps, by id.
+
+    The earlier version asserted three ids plus "at least two other rekcja records", so
+    dropping ``rekcja-uczyc-sie-gen`` or ``rekcja-szukac-gen`` would not have failed anything
+    as long as any two rekcja records survived. Name all five.
+    """
     ids = {r.id for r in golden}
-    assert {"rekcja-sluchac-gen", "ff-dywan-kanapa", "ff-meta-cel"} <= ids
-    rekcja = {r.id for r in golden if r.error_type is ErrorType.REKCJA}
-    assert len(rekcja - {"rekcja-sluchac-gen"}) >= 2
+    assert {
+        "rekcja-sluchac-gen",
+        "ff-dywan-kanapa",
+        "ff-meta-cel",
+        "rekcja-uczyc-sie-gen",
+        "rekcja-szukac-gen",
+    } <= ids
+
+
+def test_the_named_traps_have_matching_controls(golden: list[GoldenRecord]):
+    """Three of the five traps carry a control so the drift check can see over-correction."""
+    controls = {r.id for r in golden if r.is_control}
+    assert {"control-sluchac-gen", "control-dywan", "control-cel"} <= controls
+
+
+def test_controls_are_not_near_duplicates_of_error_sentences(golden: list[GoldenRecord]):
+    """A control that paraphrases its error sentence is answered by priming, not grammar.
+
+    ``control-genitive-negation`` used to differ from ``case-genitive-negation`` by two
+    words. Require every control to share at most half its words with any error sentence.
+    """
+
+    def words(sentence: str) -> set[str]:
+        return {w.strip(".,:;!?„”").casefold() for w in sentence.split()} - {""}
+
+    errors = [r for r in golden if not r.is_control]
+    for control in (r for r in golden if r.is_control):
+        cw = words(control.input)
+        for error in errors:
+            overlap = len(cw & words(error.input)) / len(cw)
+            assert overlap <= 0.5, f"{control.id} overlaps {error.id} by {overlap:.0%}"
 
 
 def test_every_record_has_both_explanations(golden: list[GoldenRecord]):
