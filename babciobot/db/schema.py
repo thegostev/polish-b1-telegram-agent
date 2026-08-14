@@ -26,7 +26,7 @@ from pathlib import Path
 # Bumped only when the DDL below changes in a way an existing database cannot satisfy by
 # re-running ``init_db``. Stamped into ``PRAGMA user_version``; see ``docs/core-schema.md``
 # for why there is no migration runner yet.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class SchemaError(Exception):
@@ -70,6 +70,10 @@ CREATE TABLE IF NOT EXISTS learners (
 # The seam T-07 builds its state machine on: one row per anchor occurrence per learner,
 # created when the occurrence is scheduled and mutated as it opens and closes. Nothing
 # about *content* is stored — no score, no cards, no level.
+# FYR-190 added ``delivered_at`` (schema version 2): ``opened_at`` is when the bot decided
+# to run the occurrence, ``delivered_at`` is when the message actually reached Telegram.
+# A crash between the two is the difference between "re-send it" and "the learner ignored
+# it", and one column cannot answer both.
 CREATE_SESSIONS_SQL = """
 CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -78,6 +82,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     state TEXT NOT NULL DEFAULT 'scheduled'
         CHECK (state IN ('scheduled', 'open', 'completed', 'timed_out', 'missed', 'cancelled')),
     opened_at TEXT,
+    delivered_at TEXT,
     last_activity_at TEXT,
     closed_at TEXT,
     close_reason TEXT,
@@ -260,9 +265,11 @@ def init_db(path: str | Path) -> Path:
         The resolved path to the database file.
 
     Raises:
-        SchemaError: if the file cannot be opened, or if it was written by a *newer*
-            schema version than this code knows about — continuing would corrupt data
-            written by the newer code.
+        SchemaError: if the file cannot be opened, if it was written by a *newer* schema
+            version than this code knows about (continuing would corrupt data written by
+            the newer code), or if it was written by an *older* one (``CREATE TABLE IF NOT
+            EXISTS`` silently ignores the changed definition, so the file would keep its
+            stale columns while the code assumes the new ones).
     """
     db_path = Path(path).expanduser()
     conn = connect(db_path)
@@ -273,6 +280,18 @@ def init_db(path: str | Path) -> Path:
                 f"Database {db_path} is at schema version {found}, but this code knows "
                 f"version {SCHEMA_VERSION}. Refusing to touch a newer database — update "
                 f"the code instead."
+            )
+        # A stamped-but-older file is the hazard docs/core-schema.md names: the statements
+        # below are all IF NOT EXISTS, so a changed column definition is ignored rather
+        # than applied, and the mismatch surfaces days later as a baffling error. Version 0
+        # is not this case — that is an unstamped file (e.g. one LlmCallsLog created first),
+        # which the statements below complete correctly.
+        if 0 < found < SCHEMA_VERSION:
+            raise SchemaError(
+                f"Database {db_path} is at schema version {found}, but this code needs "
+                f"version {SCHEMA_VERSION}, and CREATE TABLE IF NOT EXISTS will not alter "
+                f"the existing tables. There is no migration runner yet: delete the file "
+                f"and let it be recreated, or add babciobot/db/migrations.py."
             )
         with conn:  # one transaction: either the whole schema lands or none of it
             for table in TABLES:

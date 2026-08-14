@@ -30,8 +30,13 @@ also a UTC instant, not a wall-clock time — see below.
 
 ## Schema versioning: `PRAGMA user_version`, no migration runner
 
-The version is stamped in `PRAGMA user_version` (currently `1`) and `init_db` **refuses to
-open a database stamped with a higher version** than the code knows. That is the whole
+The version is stamped in `PRAGMA user_version` (currently `2` — FYR-190 added
+`sessions.delivered_at`) and `init_db` **refuses to open a database stamped with a
+different version**: higher, because continuing would corrupt what newer code wrote; lower,
+because `CREATE TABLE IF NOT EXISTS` ignores the changed definition rather than applying
+it, so the file would silently keep its stale columns. An *unstamped* file (version `0`,
+e.g. one `LlmCallsLog` created first) is not that case and is completed normally. The fix
+for a stale file is to delete it — there is no production data behind it. That is the whole
 mechanism, and it is deliberately less than a migration framework:
 
 - For this runway the database has no production data worth preserving. Two learners, and
@@ -88,7 +93,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     scheduled_for TEXT NOT NULL,        -- ISO8601 UTC instant of the anchor occurrence
     state TEXT NOT NULL DEFAULT 'scheduled'
         CHECK (state IN ('scheduled', 'open', 'completed', 'timed_out', 'missed', 'cancelled')),
-    opened_at TEXT,                     -- NULL while state = 'scheduled'
+    opened_at TEXT,                     -- NULL while state = 'scheduled'; when the bot decided to run it
+    delivered_at TEXT,                  -- when the opening message actually reached Telegram (FYR-190)
     last_activity_at TEXT,              -- last learner reply; drives timeout detection
     closed_at TEXT,
     close_reason TEXT,                  -- free text for the human reading the log
@@ -107,6 +113,18 @@ delivered, which is what makes a miss detectable: a row still in `scheduled` wit
 `scheduled_for` in the past is the silent-07:15 failure mode T-07 calls out, and
 `ix_sessions_state_scheduled` is the index for that query. A row in `open` after a restart
 is a half-open session to resume or close; `last_activity_at` decides which.
+
+`delivered_at` was added by FYR-190 (schema version 2) and is the one column that splits a
+question `opened_at` alone answers ambiguously. The state is written *before* the Telegram
+send, so a crash in between leaves a row in `open` — but "opened and the learner never saw
+anything" needs re-delivering, while "opened, delivered, and ignored" is a timeout. With one
+timestamp those two look identical, and the bot would either resend messages the learner
+already has or silently write off sessions that never left the machine. The timeout clock is
+measured from `COALESCE(last_activity_at, delivered_at, opened_at)`.
+
+The lifecycle over these columns — states, legal transitions, timeouts, and the extension
+point the learning layer plugs into — is [`session-state-machine.md`](session-state-machine.md),
+implemented in `babciobot/session/`. Nothing outside that package should `UPDATE sessions`.
 
 `UNIQUE (learner_id, scheduled_for)` makes restart catch-up idempotent — the boot path can
 re-insert the day's session unconditionally (`INSERT ... ON CONFLICT DO NOTHING`) without

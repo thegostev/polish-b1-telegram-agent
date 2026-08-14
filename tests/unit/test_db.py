@@ -101,6 +101,26 @@ def test_schema_version_stamped(tmp_path):
         assert schema_version(conn) == SCHEMA_VERSION
 
 
+def test_refuses_older_schema_version(tmp_path):
+    """CREATE TABLE IF NOT EXISTS ignores a changed definition — say so instead of hiding it."""
+    db = tmp_path / "bot.db"
+    init_db(db)
+    with connect(db) as conn:
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION - 1};")
+        conn.commit()
+    with pytest.raises(SchemaError, match="no migration runner"):
+        init_db(db)
+
+
+def test_sessions_separates_opening_from_delivery(tmp_path):
+    """FYR-190's column: "we opened it" and "the learner saw it" are different facts."""
+    db = tmp_path / "bot.db"
+    init_db(db)
+    with connect(db) as conn:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(sessions);")}
+    assert {"opened_at", "delivered_at"} <= columns
+
+
 def test_refuses_newer_schema_version(tmp_path):
     db = tmp_path / "bot.db"
     init_db(db)
