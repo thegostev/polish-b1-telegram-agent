@@ -2,8 +2,10 @@
 
 Every call attempt (success and failure) is recorded with model, token counts, latency,
 and status, so retries and slow models show up later. The schema is intentionally narrow
-and pedagogy-agnostic; T-06 will fold this table into the bot's core schema. See
-``docs/llm-calls-schema.md`` for the canonical DDL.
+and pedagogy-agnostic. T-06 folded the table into the bot's core schema, so the DDL now
+lives in :mod:`babciobot.db.schema` and is imported here — two ``CREATE TABLE IF NOT
+EXISTS`` statements for one table would diverge silently rather than fail loudly. See
+``docs/core-schema.md`` for the canonical DDL.
 """
 
 from __future__ import annotations
@@ -13,34 +15,26 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from babciobot.db.schema import CREATE_LLM_CALLS_SQL, connect
+
 PREVIEW_LEN = 200
 
-_CREATE_SQL = """
-CREATE TABLE IF NOT EXISTS llm_calls (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    created_at TEXT NOT NULL,
-    job TEXT NOT NULL,
-    model TEXT NOT NULL,
-    attempt INTEGER NOT NULL,
-    status TEXT NOT NULL,
-    prompt_tokens INTEGER,
-    completion_tokens INTEGER,
-    total_tokens INTEGER,
-    latency_ms INTEGER,
-    error TEXT,
-    response_preview TEXT
-);
-"""
+# Kept as a module-private alias so existing call sites and tests keep working; the
+# canonical text lives in babciobot.db.schema.
+_CREATE_SQL = CREATE_LLM_CALLS_SQL
 
 
 class LlmCallsLog:
     """Append-only log of LLM call attempts in SQLite."""
 
     def __init__(self, db_path: Path) -> None:
+        # Through db.schema.connect, not sqlite3.connect: babciobot.db promises "one set
+        # of connection pragmas (foreign keys ON, WAL)", and this class is the one path
+        # that can *create* the database file. Opening it raw left foreign_keys at 0 on
+        # this connection and left a file created here in `delete` journal mode until
+        # some later init_db happened to flip it.
         self.db_path = Path(db_path).expanduser()
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(self.db_path)
-        self._conn.row_factory = sqlite3.Row  # enables row["col"] access
+        self._conn = connect(self.db_path)
         self._conn.execute(_CREATE_SQL)
         self._conn.commit()
 

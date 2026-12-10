@@ -5,18 +5,19 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "babciobot"
 version = "0.0.1"
-description = "Telegram bot coaching toward a Polish B1 certificate — LLM client layer (FYR-187)"
+description = "Telegram bot coaching toward a Polish B1 certificate"
 requires-python = ">=3.12"
 dependencies = [
     "openai>=1.50",
     "pydantic>=2",
+    "python-telegram-bot[job-queue]>=22.8",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24"]
 
 [tool.setuptools]
-packages = ["babciobot", "babciobot.llm"]
+packages = ["babciobot", "babciobot.bot", "babciobot.db", "babciobot.llm", "babciobot.session"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -24,3 +25,6 @@ pythonpath = ["."]
 markers = [
     "live: marks tests that hit the real Ollama Cloud API (deselect with -m 'not live')",
 ]
+# Async Telegram handlers are tested with explicit @pytest.mark.asyncio markers.
+asyncio_mode = "strict"
+asyncio_default_fixture_loop_scope = "function"

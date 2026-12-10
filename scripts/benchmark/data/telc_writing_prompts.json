@@ -1,0 +1,34 @@
+{
+  "source": "telc mock exam 'Egzamin próbny 1 — telc Język polski B1·B2 Szkoła', © telc GmbH 2013, booklet page 20. Extracted 2026-08-13 for FYR-194. See PROVENANCE.md.",
+  "instructions_verbatim": {
+    "choice": "Wybierz zadanie A lub B. Napisz tekst na arkuszu odpowiedzi.",
+    "guiding_points": "W swoim e-mailu uwzględnij 3 podane niżej punkty w kolejności, jaką uważasz za najlepszą. Nie zapomnij użyć odpowiednich zwrotów grzecznościowych na początku i na końcu e-maila. Nie zapomnij uwzględnić i rozwinąć każdego punktu.",
+    "time_limit_minutes": 30,
+    "word_count": null,
+    "word_count_note": "No word count is specified anywhere in the official materials (verified by full-text search of the mock PDF, T-11). Do not enforce one."
+  },
+  "tasks": [
+    {
+      "id": "mock1-A",
+      "register": "semi-official",
+      "genre": "e-mail",
+      "prompt": "W Twojej szkole odbyła się ważna impreza, w której brałeś/brałaś udział (np. szkolny konkurs talentów, pożegnanie absolwentów, koncert charytatywny, festiwal itp.) Chcesz opisać to wydarzenie na stronie internetowej szkoły. Napisz e-mail do redaktora strony, pana Jana Nowaka, w którym przedstawisz tę imprezę.",
+      "guiding_points": [
+        "Opisz, jak przebiegała impreza i kto w niej uczestniczył.",
+        "Jakie wrażenia towarzyszyły Ci podczas imprezy?",
+        "Przedstaw, co to było za wydarzenie."
+      ]
+    },
+    {
+      "id": "mock1-B",
+      "register": "informal",
+      "genre": "e-mail",
+      "prompt": "Twój kuzyn/twoja kuzynka z Polski przyjedzie odwiedzić Cię w przyszłym miesiącu i spędzi z Tobą tydzień. Napisz do niego/do niej e-mail.",
+      "guiding_points": [
+        "Opisz trzy atrakcje, jakie dla niego/dla niej planujesz.",
+        "Przedstaw zalety swojej miejscowości.",
+        "Poproś o przywiezienie jakiejś rzeczy z Polski i uzasadnij, dlaczego ją wybrałeś/wybrałaś."
+      ]
+    }
+  ]
+}

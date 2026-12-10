@@ -8,10 +8,23 @@ __pycache__/
 # Secrets — never commit, never in the vault
 .env
 
-# Runtime data (SQLite logs)
-data/
+# Runtime data (SQLite + rotating bot logs).
+#
+# Anchored to the repo root — `/data/`, not `data/`. The bare pattern matched at *any*
+# depth and silently swallowed scripts/benchmark/data/, which is committed source data
+# (the telc rubric text, the writing prompts, the model list, PROVENANCE.md), not runtime
+# output. Same reasoning for /logs/.
+#
+# Inside /data/ everything is runtime except data/golden/: the verified golden set is a
+# source artefact (FYR-193), read by the T-08 benchmark and by the monthly drift check.
+/data/*
+!/data/golden/
+/logs/
 *.db
 *.db-journal
+# WAL leaves these two next to the database file; they are as disposable as the -journal.
+*.db-wal
+*.db-shm
 
 # OS
 .DS_Store

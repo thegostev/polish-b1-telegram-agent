@@ -1,11 +1,18 @@
 # `llm_calls` SQLite schema
 
-The `llm_calls` table is created by `babciobot/llm/logging.py` with
-`CREATE TABLE IF NOT EXISTS`. It is intentionally narrow and pedagogy-agnostic.
+The `llm_calls` table is intentionally narrow and pedagogy-agnostic. It records every LLM
+call attempt made by `babciobot/llm/logging.py`.
 
-T-06 (bot skeleton) will fold this table into the bot's core schema
-(`learners`, `sessions`, `messages`, `llm_calls`, `config`). This document is the
-canonical DDL so the two definitions match.
+**T-06 (FYR-182) folded this table into the bot's core schema** (`learners`, `sessions`,
+`messages`, `llm_calls`, `config`). The canonical DDL now lives in
+`babciobot/db/schema.py` as `CREATE_LLM_CALLS_SQL`; `babciobot/llm/logging.py` imports
+that constant rather than keeping its own copy, so the two definitions cannot drift. The
+table shape is unchanged from FYR-187 — only its home moved. `init_db()` additionally
+creates two indexes on it (`ix_llm_calls_created`, `ix_llm_calls_job_status`); `LlmCallsLog`
+does not, so a database created by the logger alone has the table but not the indexes.
+Either creation order produces the same columns. See
+[`core-schema.md`](core-schema.md) for the full picture and this page for the reasoning
+behind the columns.
 
 ## DDL
 
